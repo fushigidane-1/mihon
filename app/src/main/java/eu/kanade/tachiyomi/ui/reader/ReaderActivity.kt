@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -159,6 +161,15 @@ class ReaderActivity : BaseActivity() {
      */
     private val viewerFlow = MutableStateFlow<Viewer?>(null)
     private val viewer: Viewer? inline get() = viewerFlow.value
+
+    /**
+     * Hold-to-peek: a timer arms on the first page-key down and starts a peek once the key has been
+     * held for [PEEK_HOLD_DELAY_MS], and is cancelled by key up.
+     */
+    private val peekHandler = Handler(Looper.getMainLooper())
+    private var peekTimer: Runnable? = null
+    private var peekArmed = false
+    private var peekStarted = false
 
     var isScrollingThroughPages = false
         private set
@@ -483,10 +494,10 @@ class ReaderActivity : BaseActivity() {
     private fun onKeyEvent(event: KeyEvent): Boolean {
         val viewer = viewer ?: return false
         val navigation = settingsViewModel.navigation.value ?: return false
+        val general = settingsViewModel.general.value
         val isUp = event.type == KeyEventType.KeyUp
         val action = when (event.key) {
             Key.VolumeDown, Key.VolumeUp -> {
-                val general = settingsViewModel.general.value
                 if (!general.volumeKeysEnabled || viewModel.state.value.menuVisible) return false
                 if ((event.key == Key.VolumeDown) != general.volumeKeysInverted) Action.FORWARD else Action.BACKWARD
             }
@@ -517,14 +528,56 @@ class ReaderActivity : BaseActivity() {
             }
             else -> return false
         }
+
+        val isPageAction = action == Action.FORWARD || action == Action.BACKWARD
+
+        // Holding a page key peeks at the adjacent page. A timer arms on the first key down and is
+        // cancelled on key up, so auto-repeat is ignored.
+        if (!isUp && isPageAction && general.peekOnHold) {
+            if (event.nativeKeyEvent.repeatCount == 0) {
+                cancelPeekTimer()
+                peekArmed = true
+                val forward = action == Action.FORWARD
+                val runnable = Runnable {
+                    peekTimer = null
+                    if (peekArmed) {
+                        peekArmed = false
+                        peekStarted = viewer.beginPeek(forward)
+                    }
+                }
+                peekTimer = runnable
+                peekHandler.postDelayed(runnable, PEEK_HOLD_DELAY_MS)
+            }
+            return true
+        }
+
         if (isUp) {
+            cancelPeekTimer()
+            val armed = peekArmed
+            peekArmed = false
+            when {
+                // Held shorter than the delay, so it's a normal press.
+                armed -> peekStarted = false
+                // A peek is active: return to the original page instead of moving.
+                peekStarted -> {
+                    peekStarted = false
+                    viewer.endPeek()
+                    return true
+                }
+            }
             when (action) {
                 Action.MENU -> toggleMenu()
                 Action.FORWARD -> viewer.moveForward()
                 Action.BACKWARD -> viewer.moveBackward()
             }
+            return true
         }
         return true
+    }
+
+    private fun cancelPeekTimer() {
+        peekTimer?.let(peekHandler::removeCallbacks)
+        peekTimer = null
     }
 
     /**
@@ -898,3 +951,8 @@ private fun viewerColorFilter(grayscale: Boolean, invertedColors: Boolean): Colo
     }
     return ColorFilter.colorMatrix(matrix)
 }
+
+/**
+ * How long a page key must be held before it peeks at the adjacent page.
+ */
+private const val PEEK_HOLD_DELAY_MS = 500L

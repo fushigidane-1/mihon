@@ -91,6 +91,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private var config: Config? = null
 
+    /**
+     * Zoom and pan to apply once the image becomes ready, set by [setTransformFraction].
+     */
+    private var pendingTransform: PageTransform? = null
+
     var onImageLoaded: (() -> Unit)? = null
     var onImageLoadError: ((Throwable?) -> Unit)? = null
     var onScaleChanged: ((newScale: Float) -> Unit)? = null
@@ -122,27 +127,75 @@ open class ReaderPageImageView @JvmOverloads constructor(
         onViewClicked?.invoke()
     }
 
-    open fun onPageSelected(forward: Boolean) {
-        with(pageView as? SubsamplingScaleImageView) {
-            if (this == null) return
-            if (isReady) {
-                landscapeZoom(forward)
-            } else {
-                setOnImageEventListener(
-                    object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
-                        override fun onReady() {
-                            setupZoom(config)
-                            landscapeZoom(forward)
-                            this@ReaderPageImageView.onImageLoaded()
-                        }
+    open fun onPageSelected(forward: Boolean, previousTransform: PageTransform? = null) {
+        val view = pageView as? SubsamplingScaleImageView ?: return
 
-                        override fun onImageLoadError(e: Exception) {
-                            onImageLoadError(e)
-                        }
-                    },
-                )
-            }
+        // Carry the outgoing page's zoom over when this page isn't zoomed yet.
+        val adopting = previousTransform != null && view.scale <= view.minScale + TRANSFORM_EPSILON
+        if (adopting) {
+            previousTransform?.let { view.applyTransform(it) }
         }
+
+        if (view.isReady) {
+            if (!adopting) view.landscapeZoom(forward)
+        } else {
+            view.setOnImageEventListener(
+                object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
+                    override fun onReady() {
+                        view.setupZoom(config)
+                        if (!view.consumePendingTransform() && !adopting) {
+                            view.landscapeZoom(forward)
+                        }
+                        this@ReaderPageImageView.onImageLoaded()
+                    }
+
+                    override fun onImageLoadError(e: Exception) {
+                        this@ReaderPageImageView.onImageLoadError(e)
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * The current zoom scale and pan centre as fractions of the image size, or null while the image
+     * isn't ready. Fractions keep a transform from drifting between slightly different scans.
+     */
+    fun getTransformFraction(): PageTransform? {
+        val view = pageView as? SubsamplingScaleImageView ?: return null
+        if (!view.isReady) return null
+        val center = view.center ?: return null
+        return PageTransform(
+            scale = view.scale,
+            centerXFraction = center.x / view.sWidth,
+            centerYFraction = center.y / view.sHeight,
+        )
+    }
+
+    /**
+     * Applies [transform] now, or remembers it until the image is ready.
+     */
+    fun setTransformFraction(transform: PageTransform) {
+        val view = pageView as? SubsamplingScaleImageView ?: return
+        if (view.isReady) {
+            view.applyTransform(transform)
+        } else {
+            pendingTransform = transform
+        }
+    }
+
+    private fun SubsamplingScaleImageView.applyTransform(transform: PageTransform) {
+        setScaleAndCenter(
+            transform.scale,
+            PointF(transform.centerXFraction * sWidth, transform.centerYFraction * sHeight),
+        )
+    }
+
+    private fun SubsamplingScaleImageView.consumePendingTransform(): Boolean {
+        val pending = pendingTransform ?: return false
+        pendingTransform = null
+        applyTransform(pending)
+        return true
     }
 
     private fun SubsamplingScaleImageView.landscapeZoom(forward: Boolean) {
@@ -312,7 +365,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
             object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                 override fun onReady() {
                     setupZoom(config)
-                    if (isVisibleOnScreen()) landscapeZoom(true)
+                    if (!consumePendingTransform()) {
+                        if (isVisibleOnScreen()) landscapeZoom(true)
+                    }
                     this@ReaderPageImageView.onImageLoaded()
                 }
 
@@ -477,3 +532,15 @@ open class ReaderPageImageView @JvmOverloads constructor(
 }
 
 private const val MAX_ZOOM_SCALE = 5F
+
+private const val TRANSFORM_EPSILON = 0.01F
+
+/**
+ * A zoom scale and pan centre as fractions of the image size, so it can be carried between slightly
+ * different scans without drifting.
+ */
+data class PageTransform(
+    val scale: Float,
+    val centerXFraction: Float,
+    val centerYFraction: Float,
+)

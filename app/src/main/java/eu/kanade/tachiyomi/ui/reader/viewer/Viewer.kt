@@ -45,6 +45,19 @@ interface Viewer {
      * Moves backward through the pages.
      */
     fun moveBackward()
+
+    /**
+     * Peeks at the adjacent page while a key is held, in the direction of [forward].
+     *
+     * The adjacent page is shown with the current page's zoom and pan, and the original page is
+     * restored by [endPeek]. Returns whether a peek actually started.
+     */
+    fun beginPeek(forward: Boolean): Boolean = false
+
+    /**
+     * Ends an active peek, returning to the page it started from.
+     */
+    fun endPeek() {}
 }
 
 /**

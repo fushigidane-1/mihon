@@ -486,6 +486,10 @@
     <string name="scale_type_smart_fit">Smart fit</string>
     <string name="pref_navigate_pan">Pan wide images</string>
     <string name="pref_landscape_zoom">Automatically zoom into wide images</string>
+    <string name="pref_peek_on_hold">Peek at page on button hold</string>
+    <string name="pref_peek_on_hold_summary">Hold a page key to peek at the adjacent page, release to return</string>
+    <string name="pref_keep_zoom_on_page_change">Keep zoom when turning pages</string>
+    <string name="pref_keep_zoom_on_page_change_summary">Copy the current zoom and position to the next page</string>
     <string name="pref_zoom_start">Zoom start position</string>
     <string name="zoom_start_automatic">Automatic</string>
     <string name="zoom_start_left">Left</string>

@@ -96,6 +96,16 @@ class ReaderPreferences(
 
     val landscapeZoom: Preference<Boolean> = preferenceStore.getBoolean("landscape_zoom", true)
 
+    /**
+     * Peek at the adjacent page while a hardware page key is held down.
+     */
+    val peekOnHold: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_peek_on_hold", true)
+
+    /**
+     * Carry the current zoom scale and pan position over to the next page when it isn't zoomed yet.
+     */
+    val keepZoomOnPageChange: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_keep_zoom", false)
+
     val cropBordersWebtoon: Preference<Boolean> = preferenceStore.getBoolean("crop_borders_webtoon", false)
 
     val webtoonSidePadding: Preference<Int> = preferenceStore.getInt("webtoon_side_padding", WEBTOON_PADDING_MIN)

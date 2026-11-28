@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
+import eu.kanade.tachiyomi.ui.reader.viewer.PageTransform
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
@@ -90,8 +91,19 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     private val adapter = PagerViewerAdapter(this, pagerItems)
 
     private val tracker = PagerPageTracker(activity, pagerItems, ::setChaptersInternal) { page, forward ->
-        getPageHolder(page)?.onPageSelected(forward)
+        val holder = getPageHolder(page)
+        // Carry the outgoing page's zoom over when the setting is on.
+        val previousTransform = lastSelectedHolder
+            ?.takeIf { general.keepZoomOnPageChange }
+            ?.getTransformFraction()
+        lastSelectedHolder = holder
+        holder?.onPageSelected(forward, previousTransform)
     }
+
+    /**
+     * The holder of the last page the pager moved to, so its zoom can be carried to the next page.
+     */
+    private var lastSelectedHolder: PagerPageHolder? = null
 
     private val pagerListener = object : ViewPager.SimpleOnPageChangeListener() {
         override fun onPageSelected(position: Int) {
@@ -251,6 +263,58 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     override fun moveForward() = if (isReversed) moveLeft() else moveRight()
 
     override fun moveBackward() = if (isReversed) moveRight() else moveLeft()
+
+    /**
+     * Whether a peek is currently active, and the page it started from.
+     */
+    private var peekActive = false
+    private var peekOriginalIndex = -1
+    private var peekOriginalTransform: PageTransform? = null
+
+    override fun beginPeek(forward: Boolean): Boolean {
+        if (peekActive) return true
+        if (!general.peekOnHold) return false
+
+        val currentPage = tracker.currentPage as? ReaderPage ?: return false
+        val holder = getPageHolder(currentPage) ?: return false
+
+        val delta = if (forward != isReversed) 1 else -1
+        val targetIndex = pager.currentItem + delta
+        if (targetIndex !in 0 until adapter.count) return false
+
+        // Chapter transitions aren't pages to peek at.
+        val targetItem = adapter.items.getOrNull(targetIndex) as? ReaderPage ?: return false
+
+        val transform = holder.getTransformFraction()
+
+        peekActive = true
+        peekOriginalIndex = pager.currentItem
+        peekOriginalTransform = transform
+
+        pager.setCurrentItem(targetIndex, false)
+        if (transform != null) {
+            getPageHolder(targetItem)?.setTransformFraction(transform)
+        }
+        return true
+    }
+
+    override fun endPeek() {
+        if (!peekActive) return
+        peekActive = false
+
+        val originalIndex = peekOriginalIndex
+        val transform = peekOriginalTransform
+        peekOriginalIndex = -1
+        peekOriginalTransform = null
+
+        if (originalIndex in 0 until adapter.count) {
+            pager.setCurrentItem(originalIndex, false)
+            val item = adapter.items.getOrNull(originalIndex)
+            if (item is ReaderPage && transform != null) {
+                getPageHolder(item)?.setTransformFraction(transform)
+            }
+        }
+    }
 
     /**
      * Moves to the page at the right.

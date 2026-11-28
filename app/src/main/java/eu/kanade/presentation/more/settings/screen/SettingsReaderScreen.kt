@@ -250,6 +250,16 @@ data object SettingsReaderScreen : SearchableSettings {
                     visible = navMode != 5,
                 ),
                 Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.peekOnHold,
+                    title = stringResource(MR.strings.pref_peek_on_hold),
+                    subtitle = stringResource(MR.strings.pref_peek_on_hold_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.keepZoomOnPageChange,
+                    title = stringResource(MR.strings.pref_keep_zoom_on_page_change),
+                    subtitle = stringResource(MR.strings.pref_keep_zoom_on_page_change_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
                     preference = dualPageSplitPref,
                     title = stringResource(MR.strings.pref_dual_page_split),
                     onValueChanged = {
